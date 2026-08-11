@@ -83,7 +83,19 @@ and the **day budget** (reports how far over).
 ## Importing your own stores
 
 **Stores → Import CSV.** Any column names — you map them in the dialog, and the
-app guesses the obvious ones. Nothing is overwritten silently:
+app guesses the obvious ones. `sample-stores.csv` in this folder is a working
+starting point; its headers are all auto-detected:
+
+```
+Store Name,Grade,City,Owner,Phone,Lat,Lng,Address,Status
+```
+
+Only **Store Name** is required. Everything else can be blank or absent — a store
+with no coordinates imports fine and shows as *no pin*. Grade falls back to B,
+status to `prospect`. Extra columns are ignored, so you can feed it an export from
+your existing system untouched.
+
+Nothing is overwritten silently:
 
 - Rows matching an existing store on **phone**, or on **name + city**, are held back
   and listed for your decision. Merging is never automatic.
