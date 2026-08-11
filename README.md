@@ -108,26 +108,60 @@ Nothing is overwritten silently:
 
 Leave `Lat` and `Lng` blank (or omit the columns) and import anyway. Then:
 
-1. **Stores → Geocode.** Set the *region hint* — it's appended to every lookup, so
-   `Tamil Nadu, India` keeps a shop called "Anna Nagar" out of Chennai. Leave *only
-   stores with no pin* ticked. It shows how long the run will take before you start,
-   and you can stop it mid-way; anything already pinned is kept.
-2. Each store is tried twice: the **address** first, then the **shop name** as a
-   point of interest. Name-first sounds better and isn't — an unknown business name
-   in the query makes the geocoder miss a road it would otherwise have found.
-3. **Triage.** Filter the table by *Geocoded — unverified* and sort by confidence.
-   Every pin the geocoder wrote is a guess.
+1. **Stores → Geocode.** Pick a provider (below), set the *region hint* — appended
+   to every lookup, so `Tamil Nadu, India` keeps a shop called "Anna Nagar" out of
+   Chennai. **Test one** does a single dry-run lookup and writes nothing, which is
+   how you check a key before spending 200 requests on a broken one.
+2. **Run.** It shows the run length up front, you can stop mid-way, and anything
+   already pinned is kept. A key/billing/referrer error aborts the whole run rather
+   than repeating itself 200 times.
+3. **Triage.** Filter the table to *Geocoded — unverified* and look at the **match**
+   score: how much of your store's name the geocoder's answer echoed back. `match 0`
+   means it found *something else* — a road, a bus stand, the wrong shop. Those are
+   the ones to check first.
 4. **Correct on the map.** Plan tab, drag the grey pins. Each drag flips that store
    to `manual` and it's protected from then on.
 
-Budget roughly 20–40% wrong pins on Indian bazaar addresses, and more where the
-address is a landmark rather than a street ("opposite the bus stand"). Rows the
-geocoder can't place at all stay as *no pin* and are listed in the run log — those
-need a human with local knowledge, or a rep's GPS check-in to fix them for good.
+### Choosing a provider
 
-Nominatim is one request per second (slow by design, per their fair-use policy) and
-needs a connection. For thousands of addresses rather than hundreds, use a paid
-geocoder or a self-hosted Nominatim — but the triage step above doesn't change.
+| | Nominatim (default) | Google Places API (New) |
+|---|---|---|
+| Key | none | required |
+| Cost | free | billed per request |
+| Speed | 1/sec (their fair-use policy) | ~5/sec |
+| Indian retail | **poor** — most small shops aren't in OSM | good — it indexes businesses |
+| Query order | address first, shop name as fallback | name + address together |
+
+**If you're geocoding Indian shops, use Google.** OSM knows roads; it does not know
+"Ravi Sports, East Masi Street". Nominatim will keep returning the street, which
+scores `match 0` and lands you a pin on the wrong end of a long road.
+
+To set Google up: enable **Places API (New)** in a Google Cloud project with billing
+on, make an API key, and paste it into the Geocode dialog. Two things to know:
+
+- **The key lives in this browser and is visible to anyone who opens the page.**
+  Restrict it in the Cloud console — HTTP referrer restriction to wherever you host
+  this, and API restriction to Places API only — *before* using a real key. It is
+  deliberately kept out of the backup JSON so it can't leak that way.
+- We request the smallest field mask that answers the question (location, formatted
+  address, display name), which keeps you in the cheaper billing tier. Check current
+  Places pricing before a large run — a few thousand shops is real money.
+
+The classic Geocoding web service is *not* usable here: it doesn't send CORS headers,
+so a browser can't call it. Places API (New) can be called from the browser, which is
+why it's the one wired up.
+
+### The shops no geocoder will find
+
+For a shop in a bazaar lane with an address like "opposite the bus stand", no
+geocoder is going to help. Open the store, hit **Search Google Maps ↗**, find the
+shop by eye, right-click it, copy the coordinates, and paste them into the box next
+to the button — it accepts a raw `9.9252, 78.1198` pair or a pasted Google Maps link
+of any shape. Free, and more reliable than any batch job.
+
+Budget roughly 20–40% wrong pins on Indian bazaar addresses even with Google. The
+real fix arrives on its own: the first rep to check in from inside the shop sets a
+`gps` pin, and that one is final.
 
 ---
 

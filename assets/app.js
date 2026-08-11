@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  var D = window.Data, R = window.Routing;
+  var D = window.Data, R = window.Routing, G = window.Geocode;
   D.load();
   var ui = D.state.ui;
 
@@ -572,6 +572,14 @@
         '<div class="fld full"><span class="lbl">Address as written</span><input class="inp box" id="fAddr" value="' + esc(s.addressRaw) + '"></div>' +
         '<div class="fld"><span class="lbl">Latitude</span><input class="inp box" id="fLat" value="' + (isFinite(s.lat) ? s.lat : '') + '"></div>' +
         '<div class="fld"><span class="lbl">Longitude</span><input class="inp box" id="fLng" value="' + (isFinite(s.lng) ? s.lng : '') + '"></div>' +
+        '<div class="fld full"><span class="lbl">Find it by hand</span>' +
+        '<div style="display:flex;gap:7px;flex-wrap:wrap">' +
+        '<button type="button" class="btn sm" id="fSearch">Search Google Maps ↗</button>' +
+        '<input class="inp box" id="fPaste" style="flex:1;min-width:150px" placeholder="paste coords or a Google Maps link">' +
+        '<button type="button" class="btn sm go" id="fUse">Use</button>' +
+        '</div>' +
+        '<div class="mono-sm" style="margin-top:5px">Find the shop, right-click it in Google Maps, copy the ' +
+        'coordinates, paste them here. Free, and more reliable than any geocoder for a shop in a bazaar lane.</div></div>' +
         '<div class="fld"><span class="lbl">Lunch from</span><input class="inp box" id="fLf" type="time" value="' + esc(s.lunchFrom) + '"></div>' +
         '<div class="fld"><span class="lbl">Lunch to</span><input class="inp box" id="fLt" type="time" value="' + esc(s.lunchTo) + '"></div>' +
         '<div class="fld full"><span class="lbl">Closed on</span><div>' + dayChecks + '</div></div>' +
@@ -642,8 +650,45 @@
             renderAll();
           }
         }
-      ].filter(Boolean)
+      ].filter(Boolean),
+      onOpen: function (root) {
+        root.querySelector('#fSearch').onclick = function () {
+          var q = G.joinQuery([root.querySelector('#fName').value, root.querySelector('#fAddr').value,
+          root.querySelector('#fCity').value, G.config().region]);
+          window.open('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q), '_blank');
+        };
+        root.querySelector('#fUse').onclick = function () {
+          var box = root.querySelector('#fPaste');
+          var p = parseLatLng(box.value);
+          if (!p) { toast('Could not read coordinates in that', 'bad'); return; }
+          root.querySelector('#fLat').value = p.lat;
+          root.querySelector('#fLng').value = p.lng;
+          box.value = '';
+          toast('Coordinates filled — Save to apply');
+        };
+      }
     });
+  }
+
+  /**
+   * Accepts what people actually paste out of Google Maps:
+   *   "9.9252, 78.1198"
+   *   https://www.google.com/maps/@9.9252,78.1198,17z
+   *   https://www.google.com/maps/place/X/@9.92,78.11,17z/data=...!3d9.9252!4d78.1198
+   * The !3d/!4d pair is the place itself; the @ pair is only the viewport centre,
+   * so prefer the former when both are present.
+   */
+  function parseLatLng(text) {
+    var t = String(text || '').trim();
+    if (!t) return null;
+    var m = t.match(/!3d(-?\d+\.?\d*)!4d(-?\d+\.?\d*)/);
+    if (!m) m = t.match(/[@?&](?:q=|ll=|query=)?(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)/);
+    if (!m) m = t.match(/^(-?\d{1,3}\.?\d*)[,\s]+(-?\d{1,3}\.?\d*)$/);
+    if (!m) return null;
+    var lat = parseFloat(m[1]), lng = parseFloat(m[2]);
+    if (!isFinite(lat) || !isFinite(lng)) return null;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+    return { lat: lat, lng: lng };
   }
 
   /* ---------------- STORES view ---------------- */
@@ -688,7 +733,9 @@
         '<td>' + esc(s.city || '—') + '</td>' +
         '<td><span class="chip c-' + s.pinSource + '">' + s.pinSource + '</span>' +
         (s.pinSource === 'geocoded' && s.pinConfidence != null
-          ? '<div class="mono-sm">conf ' + s.pinConfidence + '</div>' : '') + '</td>' +
+          ? '<div class="mono-sm' + (s.pinConfidence < 0.34 ? ' warn' : '') +
+          '" title="How much of the store name the geocoder match echoed back">match ' +
+          s.pinConfidence + '</div>' : '') + '</td>' +
         '<td class="co">' + co(s) + '</td>' +
         '<td class="co opt">' + esc(s.ownerName || '—') + '<br>' + esc(s.phone || '') + '</td>' +
         '<td class="co opt">' + (s.closedDays.length ? 'shut ' + s.closedDays.map(function (d) { return DOW[d]; }).join(',') : 'open all week') +
@@ -879,7 +926,7 @@
     var protectedCount = D.state.stores.length - candidates.length;
     var missing = candidates.filter(function (s) { return !hasPin(s); }).length;
 
-    var running = false;
+    var running = false, cfg = G.config();
 
     modal({
       title: 'Geocode from addresses',
@@ -889,16 +936,49 @@
         ' protected (manual or GPS) and will not move — that is the whole point of re-running this.</div>' +
         '<p style="margin:12px 0">' + candidates.length + ' store' + (candidates.length === 1 ? '' : 's') +
         ' eligible' + (missing ? ', ' + missing + ' of them with no pin at all' : '') + '.</p>' +
-        '<label class="tgl"><input type="checkbox" id="gcOnlyMissing" checked><em>Only stores with no pin</em></label>' +
-        '<div class="fld" style="margin-top:12px"><span class="lbl">Region hint — appended to every lookup</span>' +
-        '<input class="inp box" id="gcRegion" value="India" placeholder="e.g. Tamil Nadu, India"></div>' +
+        '<div class="fld"><span class="lbl">Provider</span><select class="inp box" id="gcProvider">' +
+        Object.keys(G.providers).map(function (k) {
+          return '<option value="' + k + '"' + (cfg.provider === k ? ' selected' : '') + '>' +
+            esc(G.providers[k].label) + '</option>';
+        }).join('') + '</select></div>' +
+        '<div class="mono-sm" id="gcNote" style="margin:6px 0 12px"></div>' +
+        '<div class="fld hidden" id="gcKeyRow"><span class="lbl">API key — kept on this device, never in a backup</span>' +
+        '<input class="inp box" id="gcKey" type="password" autocomplete="off" value="' + esc(cfg.apiKey) + '" placeholder="AIza…"></div>' +
+        '<div class="grid2" style="margin-top:10px">' +
+        '<div class="fld"><span class="lbl">Region hint — appended to every lookup</span>' +
+        '<input class="inp box" id="gcRegion" value="' + esc(cfg.region) + '" placeholder="e.g. Tamil Nadu, India"></div>' +
+        '<div class="fld"><span class="lbl">Country code</span>' +
+        '<input class="inp box" id="gcCountry" value="' + esc(cfg.country) + '" placeholder="in"></div>' +
+        '</div>' +
+        '<label class="tgl" style="margin-top:12px"><input type="checkbox" id="gcOnlyMissing" checked><em>Only stores with no pin</em></label>' +
         '<div class="mono-sm" id="gcEta" style="margin-top:10px"></div>' +
-        '<div class="mono-sm" style="margin-top:6px">OpenStreetMap Nominatim, one request a second — ' +
-        'slow by design, and their fair-use policy expects it. Needs a connection. ' +
-        'It tries the address first, then the shop name.</div>' +
         '<div id="gcLog" class="hist hidden" style="margin-top:10px"></div>',
       actions: [
         { label: 'Close' },
+        {
+          label: 'Test one', close: false, fn: function (root) {
+            saveCfg(root);
+            var log = root.querySelector('#gcLog');
+            log.classList.remove('hidden');
+            log.innerHTML = '<div>Testing ' + esc(G.current().label) + '…</div>';
+            var probe = list0(root)[0];
+            if (!probe) { log.innerHTML += '<div class="warn">No eligible store to test with.</div>'; return false; }
+            var q = G.current().queries(probe, root.querySelector('#gcRegion').value.trim())[0];
+            Promise.resolve(G.current().lookup(q.q)).then(function (hit) {
+              log.innerHTML += '<div class="mono-sm">query: ' + esc(q.q) + '</div>' +
+                (hit
+                  ? '<div>✓ ' + esc(probe.name) + ' → ' + Number(hit.lat).toFixed(5) + ', ' +
+                  Number(hit.lng).toFixed(5) + ' · matched <b>' + esc(hit.matchedName || '?') + '</b>' +
+                  '<div class="mono-sm">' + esc(hit.formatted || '') + '</div></div>' +
+                  '<div class="mono-sm">Nothing was written — this was a dry run.</div>'
+                  : '<div class="warn">No match. The provider works, this shop just is not in it.</div>');
+            }).catch(function (e) {
+              log.innerHTML += '<div class="warn">✗ ' + esc(e.message) + '</div>' +
+                (e.fatal ? '<div class="mono-sm">Key, billing or referrer restriction — fix that before running the batch.</div>' : '');
+            });
+            return false;
+          }
+        },
         {
           label: 'Run', cls: 'go', close: false, fn: function (root) {
             var btn = root.querySelector('.mfoot .btn.go');
@@ -907,91 +987,78 @@
               btn.textContent = 'Stopping…';
               return false;
             }
-            var onlyMissing = root.querySelector('#gcOnlyMissing').checked;
-            var region = root.querySelector('#gcRegion').value.trim();
-            var list = candidates.filter(function (s) { return onlyMissing ? !hasPin(s) : true; });
+            saveCfg(root);
+            var list = list0(root);
             if (!list.length) { toast('Nothing eligible with that filter', 'bad'); return false; }
             running = true;
             btn.textContent = 'Stop';
-            runGeocode(list, root.querySelector('#gcLog'), region, function () {
-              running = false;
-              btn.textContent = 'Run again';
-            });
+            runGeocode(list, root.querySelector('#gcLog'),
+              root.querySelector('#gcRegion').value.trim(), function () {
+                running = false;
+                btn.textContent = 'Run again';
+              });
             return false;                      // keep the dialog open for progress
           }
         }
       ],
       onOpen: function (root) {
-        var eta = root.querySelector('#gcEta');
         function paint() {
-          var n = root.querySelector('#gcOnlyMissing').checked ? missing : candidates.length;
-          var secs = Math.round(n * 1.1);
-          eta.textContent = n + ' to look up · about ' +
-            (secs < 90 ? secs + 's' : R.fmtDuration(Math.round(secs / 60))) + ' at one a second';
+          var p = G.providers[root.querySelector('#gcProvider').value];
+          root.querySelector('#gcNote').textContent = p.note;
+          root.querySelector('#gcKeyRow').classList.toggle('hidden', !p.needsKey);
+          var n = list0(root).length;
+          var secs = Math.round(n * p.rateMs / 1000);
+          root.querySelector('#gcEta').textContent = n + ' to look up · about ' +
+            (secs < 90 ? Math.max(1, secs) + 's' : R.fmtDuration(Math.round(secs / 60))) +
+            ' at ' + (p.rateMs >= 1000 ? 'one a second' : Math.round(1000 / p.rateMs) + ' a second');
         }
+        root.querySelector('#gcProvider').onchange = paint;
         root.querySelector('#gcOnlyMissing').onchange = paint;
         paint();
       }
     });
+
+    function list0(root) {
+      var onlyMissing = root.querySelector('#gcOnlyMissing').checked;
+      return candidates.filter(function (s) { return onlyMissing ? !hasPin(s) : true; });
+    }
+    function saveCfg(root) {
+      G.setConfig({
+        provider: root.querySelector('#gcProvider').value,
+        apiKey: root.querySelector('#gcKey').value.trim(),
+        region: root.querySelector('#gcRegion').value.trim(),
+        country: root.querySelector('#gcCountry').value.trim().toLowerCase()
+      });
+    }
   }
 
   var geocodeStop = false;
 
-  // Address fields usually already carry the city, and sometimes the state.
-  // Repeating them confuses the geocoder, so fold duplicates out of the query.
-  function joinQuery(parts) {
-    var seen = {}, out = [];
-    parts.filter(Boolean).join(', ').split(',').forEach(function (p) {
-      var t = p.trim(), k = t.toLowerCase();
-      if (!t || seen[k]) return;
-      seen[k] = true;
-      out.push(t);
-    });
-    return out.join(', ');
-  }
-
-  function nominatim(q) {
-    return fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=' +
-      encodeURIComponent(q), { headers: { 'Accept': 'application/json' } })
-      .then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-      })
-      .then(function (j) { return (j && j[0]) ? j[0] : null; });
-  }
-
   function runGeocode(list, logEl, region, onDone) {
     if (!list.length) { toast('Nothing eligible to geocode'); return; }
+    var provider = G.current();
     geocodeStop = false;
     logEl.classList.remove('hidden');
     logEl.innerHTML = '';
-    var i = 0, ok = 0, fail = 0, skipped = 0;
+    var i = 0, ok = 0, fail = 0, skipped = 0, weak = 0;
     function log(html) { logEl.innerHTML += html; logEl.scrollTop = logEl.scrollHeight; }
 
-    function finish(halted) {
+    function finish(why) {
       buildMarkers(); renderAll();
-      log('<div><b>' + (halted ? 'Stopped' : 'Done') + ' — ' + ok + ' pinned, ' +
-        fail + ' not found' + (skipped ? ', ' + skipped + ' protected' : '') +
-        '.</b> Every pin written is <b>unverified</b> — check them on the map before you trust a route.</div>');
+      log('<div><b>' + why + ' — ' + ok + ' pinned, ' + fail + ' not found' +
+        (skipped ? ', ' + skipped + ' protected' : '') + '.</b> ' +
+        (weak ? '<span class="warn">' + weak + ' matched a name that looks nothing like the shop — check those first.</span> ' : '') +
+        'Every pin written is <b>unverified</b>; check them on the map before you trust a route.</div>');
       toast(ok + ' pins written, ' + fail + ' unresolved');
       if (onDone) onDone();
     }
 
     function next() {
-      if (geocodeStop) { finish(true); return; }
-      if (i >= list.length) { finish(false); return; }
+      if (geocodeStop) { finish('Stopped'); return; }
+      if (i >= list.length) { finish('Done'); return; }
 
       var s = list[i++];
-      logEl.dataset.progress = i + '/' + list.length;
-
-      // Pass 1 is the address. Pass 2 tries the shop name as a point of interest —
-      // worth a shot, but only after the address has failed, because an unknown
-      // business name in the query makes Nominatim miss a road it would have found.
-      var byAddress = joinQuery([s.addressRaw, s.city, region]);
-      var byName = joinQuery([s.name, s.city, region]);
-      var queries = [];
-      if (s.addressRaw || s.city) queries.push({ q: byAddress, how: 'address' });
-      if (s.name) queries.push({ q: byName, how: 'name' });
+      var queries = provider.queries(s, region);
 
       var attempt = 0;
       function tryNext() {
@@ -1001,21 +1068,28 @@
           return Promise.resolve();
         }
         var cur = queries[attempt++];
-        return nominatim(cur.q).then(function (hit) {
+        return Promise.resolve(provider.lookup(cur.q)).then(function (hit) {
           if (!hit) return tryNext();
-          var res = D.setLocation(s, parseFloat(hit.lat), parseFloat(hit.lon),
-            'geocoded', 'nominatim (' + cur.how + '): ' + cur.q);
+          var res = D.setLocation(s, hit.lat, hit.lng, 'geocoded',
+            provider.id + ' (' + cur.how + '): ' + cur.q +
+            (hit.matchedName ? ' → ' + hit.matchedName : ''));
           if (!res.applied) {
             skipped++;
             log('<div class="warn">' + esc(s.name) + ' — skipped, ' + esc(res.reason) + '</div>');
             return;
           }
-          s.pinConfidence = hit.importance != null ? Math.round(hit.importance * 100) / 100 : null;
-          s.addressFormatted = hit.display_name;
+          // Confidence here means "how much of the store's name did the match
+          // echo back" — a road match scores near zero, which is the useful signal.
+          var score = G.nameScore(s.name, hit.matchedName);
+          s.pinConfidence = score;
+          s.addressFormatted = hit.formatted || '';
           ok++;
-          log('<div>' + esc(s.name) + ' → ' + Number(hit.lat).toFixed(5) + ', ' +
-            Number(hit.lon).toFixed(5) + ' <span class="mono-sm">(' + cur.how +
-            (s.pinConfidence != null ? ', conf ' + s.pinConfidence : '') + ')</span></div>');
+          if (score != null && score < 0.34) weak++;
+          log('<div' + (score != null && score < 0.34 ? ' class="warn"' : '') + '>' +
+            esc(s.name) + ' → ' + Number(hit.lat).toFixed(5) + ', ' + Number(hit.lng).toFixed(5) +
+            ' <span class="mono-sm">(' + esc(cur.how) +
+            (score != null ? ', match ' + score : '') +
+            (hit.matchedName ? ' · ' + esc(hit.matchedName) : '') + ')</span></div>');
         });
       }
 
@@ -1023,10 +1097,14 @@
         .catch(function (e) {
           fail++;
           log('<div class="warn">' + esc(s.name) + ' — ' + esc(e.message) + '</div>');
+          if (e.fatal) {
+            log('<div class="warn"><b>Stopping — that error will repeat for every row.</b></div>');
+            geocodeStop = true;
+          }
         })
-        .then(function () { setTimeout(next, 1100); });
+        .then(function () { setTimeout(next, provider.rateMs); });
     }
-    log('<div>Geocoding ' + list.length + ' stores, one a second…</div>');
+    log('<div>Geocoding ' + list.length + ' stores via ' + esc(provider.label) + '…</div>');
     next();
   }
 

@@ -56,6 +56,16 @@ fights the human who knows the market.
 
 ---
 
+**Proxy the geocoder server-side.** The Google Places key sits in the browser, so it
+is only as safe as its referrer restriction. Once there's a backend, move the call
+behind it: the key stops being public, and you can cache results so re-geocoding the
+same shop twice costs nothing. Same seam as the OSRM work — `assets/geocode.js`
+providers already isolate it to one `lookup()` per provider.
+
+**Batch geocoding is one shop at a time.** Places has no bulk endpoint, so a
+thousand-store import is a thousand requests. Fine at 5/sec, but a server-side job
+with a result cache would make re-runs free.
+
 ## Smaller things noticed while building
 
 - **Undo is one level deep and lives in a toast.** Drag a pin, get a 6-second window
