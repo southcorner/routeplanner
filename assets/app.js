@@ -879,6 +879,8 @@
     var protectedCount = D.state.stores.length - candidates.length;
     var missing = candidates.filter(function (s) { return !hasPin(s); }).length;
 
+    var running = false;
+
     modal({
       title: 'Geocode from addresses',
       body:
@@ -886,68 +888,145 @@
         '<b>' + protectedCount + '</b> store' + (protectedCount === 1 ? ' is' : 's are') +
         ' protected (manual or GPS) and will not move — that is the whole point of re-running this.</div>' +
         '<p style="margin:12px 0">' + candidates.length + ' store' + (candidates.length === 1 ? '' : 's') +
-        ' are eligible' + (missing ? ', ' + missing + ' of them have no pin at all' : '') + '.</p>' +
+        ' eligible' + (missing ? ', ' + missing + ' of them with no pin at all' : '') + '.</p>' +
         '<label class="tgl"><input type="checkbox" id="gcOnlyMissing" checked><em>Only stores with no pin</em></label>' +
-        '<div class="mono-sm" style="margin-top:12px">Uses OpenStreetMap Nominatim, one request a second, ' +
-        'so this is slow by design. Needs a network connection.</div>' +
+        '<div class="fld" style="margin-top:12px"><span class="lbl">Region hint — appended to every lookup</span>' +
+        '<input class="inp box" id="gcRegion" value="India" placeholder="e.g. Tamil Nadu, India"></div>' +
+        '<div class="mono-sm" id="gcEta" style="margin-top:10px"></div>' +
+        '<div class="mono-sm" style="margin-top:6px">OpenStreetMap Nominatim, one request a second — ' +
+        'slow by design, and their fair-use policy expects it. Needs a connection. ' +
+        'It tries the address first, then the shop name.</div>' +
         '<div id="gcLog" class="hist hidden" style="margin-top:10px"></div>',
       actions: [
-        { label: 'Cancel' },
+        { label: 'Close' },
         {
-          label: 'Run', cls: 'go', fn: function (root) {
+          label: 'Run', cls: 'go', close: false, fn: function (root) {
+            var btn = root.querySelector('.mfoot .btn.go');
+            if (running) {                     // second click = stop
+              geocodeStop = true;
+              btn.textContent = 'Stopping…';
+              return false;
+            }
             var onlyMissing = root.querySelector('#gcOnlyMissing').checked;
+            var region = root.querySelector('#gcRegion').value.trim();
             var list = candidates.filter(function (s) { return onlyMissing ? !hasPin(s) : true; });
-            runGeocode(list, root.querySelector('#gcLog'));
-            return false;   // keep the dialog open to show progress
+            if (!list.length) { toast('Nothing eligible with that filter', 'bad'); return false; }
+            running = true;
+            btn.textContent = 'Stop';
+            runGeocode(list, root.querySelector('#gcLog'), region, function () {
+              running = false;
+              btn.textContent = 'Run again';
+            });
+            return false;                      // keep the dialog open for progress
           }
         }
-      ]
+      ],
+      onOpen: function (root) {
+        var eta = root.querySelector('#gcEta');
+        function paint() {
+          var n = root.querySelector('#gcOnlyMissing').checked ? missing : candidates.length;
+          var secs = Math.round(n * 1.1);
+          eta.textContent = n + ' to look up · about ' +
+            (secs < 90 ? secs + 's' : R.fmtDuration(Math.round(secs / 60))) + ' at one a second';
+        }
+        root.querySelector('#gcOnlyMissing').onchange = paint;
+        paint();
+      }
     });
   }
 
-  function runGeocode(list, logEl) {
+  var geocodeStop = false;
+
+  // Address fields usually already carry the city, and sometimes the state.
+  // Repeating them confuses the geocoder, so fold duplicates out of the query.
+  function joinQuery(parts) {
+    var seen = {}, out = [];
+    parts.filter(Boolean).join(', ').split(',').forEach(function (p) {
+      var t = p.trim(), k = t.toLowerCase();
+      if (!t || seen[k]) return;
+      seen[k] = true;
+      out.push(t);
+    });
+    return out.join(', ');
+  }
+
+  function nominatim(q) {
+    return fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=' +
+      encodeURIComponent(q), { headers: { 'Accept': 'application/json' } })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (j) { return (j && j[0]) ? j[0] : null; });
+  }
+
+  function runGeocode(list, logEl, region, onDone) {
     if (!list.length) { toast('Nothing eligible to geocode'); return; }
+    geocodeStop = false;
     logEl.classList.remove('hidden');
     logEl.innerHTML = '';
-    var i = 0, ok = 0, fail = 0;
+    var i = 0, ok = 0, fail = 0, skipped = 0;
     function log(html) { logEl.innerHTML += html; logEl.scrollTop = logEl.scrollHeight; }
 
+    function finish(halted) {
+      buildMarkers(); renderAll();
+      log('<div><b>' + (halted ? 'Stopped' : 'Done') + ' — ' + ok + ' pinned, ' +
+        fail + ' not found' + (skipped ? ', ' + skipped + ' protected' : '') +
+        '.</b> Every pin written is <b>unverified</b> — check them on the map before you trust a route.</div>');
+      toast(ok + ' pins written, ' + fail + ' unresolved');
+      if (onDone) onDone();
+    }
+
     function next() {
-      if (i >= list.length) {
-        log('<div><b>Done — ' + ok + ' pinned, ' + fail + ' not found.</b></div>');
-        buildMarkers(); renderAll();
-        toast(ok + ' pins written, ' + fail + ' unresolved');
-        return;
-      }
+      if (geocodeStop) { finish(true); return; }
+      if (i >= list.length) { finish(false); return; }
+
       var s = list[i++];
-      var q = [s.name, s.addressRaw, s.city, 'Tamil Nadu, India']
-        .filter(Boolean).join(', ');
-      fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=' +
-        encodeURIComponent(q), { headers: { 'Accept': 'application/json' } })
-        .then(function (r) { return r.json(); })
-        .then(function (j) {
-          if (j && j[0]) {
-            var res = D.setLocation(s, parseFloat(j[0].lat), parseFloat(j[0].lon), 'geocoded', 'nominatim: ' + q);
-            if (res.applied) {
-              s.pinConfidence = j[0].importance != null ? Math.round(j[0].importance * 100) / 100 : null;
-              s.addressFormatted = j[0].display_name;
-              ok++;
-              log('<div>' + esc(s.name) + ' → ' + Number(j[0].lat).toFixed(5) + ', ' + Number(j[0].lon).toFixed(5) + '</div>');
-            } else {
-              log('<div class="warn">' + esc(s.name) + ' — skipped, ' + esc(res.reason) + '</div>');
-            }
-          } else {
-            fail++;
-            log('<div class="warn">' + esc(s.name) + ' — no match</div>');
+      logEl.dataset.progress = i + '/' + list.length;
+
+      // Pass 1 is the address. Pass 2 tries the shop name as a point of interest —
+      // worth a shot, but only after the address has failed, because an unknown
+      // business name in the query makes Nominatim miss a road it would have found.
+      var byAddress = joinQuery([s.addressRaw, s.city, region]);
+      var byName = joinQuery([s.name, s.city, region]);
+      var queries = [];
+      if (s.addressRaw || s.city) queries.push({ q: byAddress, how: 'address' });
+      if (s.name) queries.push({ q: byName, how: 'name' });
+
+      var attempt = 0;
+      function tryNext() {
+        if (attempt >= queries.length) {
+          fail++;
+          log('<div class="warn">' + esc(s.name) + ' — no match</div>');
+          return Promise.resolve();
+        }
+        var cur = queries[attempt++];
+        return nominatim(cur.q).then(function (hit) {
+          if (!hit) return tryNext();
+          var res = D.setLocation(s, parseFloat(hit.lat), parseFloat(hit.lon),
+            'geocoded', 'nominatim (' + cur.how + '): ' + cur.q);
+          if (!res.applied) {
+            skipped++;
+            log('<div class="warn">' + esc(s.name) + ' — skipped, ' + esc(res.reason) + '</div>');
+            return;
           }
-        })
+          s.pinConfidence = hit.importance != null ? Math.round(hit.importance * 100) / 100 : null;
+          s.addressFormatted = hit.display_name;
+          ok++;
+          log('<div>' + esc(s.name) + ' → ' + Number(hit.lat).toFixed(5) + ', ' +
+            Number(hit.lon).toFixed(5) + ' <span class="mono-sm">(' + cur.how +
+            (s.pinConfidence != null ? ', conf ' + s.pinConfidence : '') + ')</span></div>');
+        });
+      }
+
+      tryNext()
         .catch(function (e) {
           fail++;
           log('<div class="warn">' + esc(s.name) + ' — ' + esc(e.message) + '</div>');
         })
         .then(function () { setTimeout(next, 1100); });
     }
-    log('<div>Geocoding ' + list.length + ' stores…</div>');
+    log('<div>Geocoding ' + list.length + ' stores, one a second…</div>');
     next();
   }
 

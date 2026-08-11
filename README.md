@@ -104,9 +104,30 @@ Nothing is overwritten silently:
 - Rows with no coordinates import fine and show as *no pin*. Run **Geocode**, then
   correct them on the map.
 
-**Geocode** uses OpenStreetMap Nominatim at one request per second (slow by design,
-per their usage policy) and needs a connection. Expect a fair share of Indian bazaar
-addresses to land on the wrong road — that's what the drag-to-correct loop is for.
+### If you only have addresses
+
+Leave `Lat` and `Lng` blank (or omit the columns) and import anyway. Then:
+
+1. **Stores → Geocode.** Set the *region hint* — it's appended to every lookup, so
+   `Tamil Nadu, India` keeps a shop called "Anna Nagar" out of Chennai. Leave *only
+   stores with no pin* ticked. It shows how long the run will take before you start,
+   and you can stop it mid-way; anything already pinned is kept.
+2. Each store is tried twice: the **address** first, then the **shop name** as a
+   point of interest. Name-first sounds better and isn't — an unknown business name
+   in the query makes the geocoder miss a road it would otherwise have found.
+3. **Triage.** Filter the table by *Geocoded — unverified* and sort by confidence.
+   Every pin the geocoder wrote is a guess.
+4. **Correct on the map.** Plan tab, drag the grey pins. Each drag flips that store
+   to `manual` and it's protected from then on.
+
+Budget roughly 20–40% wrong pins on Indian bazaar addresses, and more where the
+address is a landmark rather than a street ("opposite the bus stand"). Rows the
+geocoder can't place at all stay as *no pin* and are listed in the run log — those
+need a human with local knowledge, or a rep's GPS check-in to fix them for good.
+
+Nominatim is one request per second (slow by design, per their fair-use policy) and
+needs a connection. For thousands of addresses rather than hundreds, use a paid
+geocoder or a self-hosted Nominatim — but the triage step above doesn't change.
 
 ---
 
