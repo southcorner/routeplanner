@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d151d">
+<title>Day Manifest — Field Route Planner</title>
+
+<!-- Leaflet is vendored, not pulled from a CDN: this thing has to open with no signal. -->
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<!-- Fonts are the one online extra. They degrade to the stacks in app.css. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+
+<div class="shell">
+
+  <header class="topbar">
+    <div class="brand">Day <span>Manifest</span></div>
+    <div class="field"><label for="tripTitle">Trip</label><input class="trip-title" id="tripTitle"></div>
+    <div class="field opt"><label for="tripRep">Rep</label><input id="tripRep" style="width:110px"></div>
+    <div class="savestate" id="savestate"></div>
+    <nav class="tabs">
+      <button data-tab="plan" class="on">Plan</button>
+      <button data-tab="stores">Stores</button>
+      <button data-tab="field">Field</button>
+    </nav>
+  </header>
+
+  <main>
+
+    <!-- ============ PLAN ============ -->
+    <section class="view plan-view" id="view-plan">
+      <div class="mapwrap">
+        <div id="map"></div>
+        <div class="maplegend">
+          <div><i class="lg-seq"></i>In this day (sequence)</div>
+          <div><i class="lg-base"></i>Day base</div>
+          <div><i class="lg-gps"></i>GPS pin — final</div>
+          <div><i class="lg-man"></i>Manually corrected</div>
+          <div><i class="lg-geo"></i>Geocoded — unverified</div>
+        </div>
+        <div class="maphint" id="maphint">
+          <b>Drag any pin</b> to correct the store master — the sequence and timings recalculate on drop.<br>
+          <b>Click a grey pin</b> to add that store to the open day.
+        </div>
+      </div>
+
+      <aside class="side">
+        <div class="daytabs" id="daytabs"></div>
+
+        <div class="dayctl">
+          <div class="line">
+            <input class="inp base" id="baseLabel" placeholder="Base — hotel / home">
+            <button class="btn sm" id="setBase" title="Then click the map">Move base</button>
+            <button class="btn sm danger" id="delDay">Del day</button>
+          </div>
+          <div class="line">
+            <span class="lbl">Date</span><input class="inp" id="dayDate" type="date" style="width:135px">
+            <span class="lbl">Start</span><input class="inp" id="dayStart" type="time" style="width:82px">
+            <span class="lbl">Budget</span><input class="inp" id="dayBudget" type="number" min="1" max="14" step="0.5" style="width:52px"><span class="mono-sm">h</span>
+          </div>
+          <div class="line">
+            <label class="tgl"><input type="checkbox" id="autoSeq"><em>Auto-resequence</em></label>
+            <label class="tgl"><input type="checkbox" id="endAtBase"><em>End at base</em></label>
+          </div>
+          <div class="line">
+            <button class="btn go" id="optimise">Optimise now</button>
+            <button class="btn" id="addStops">Add stops</button>
+            <button class="btn" id="balance">Balance days</button>
+          </div>
+        </div>
+
+        <div class="manifest">
+          <div class="mhead"><span>Sequence</span><span>Arrive · Leg</span></div>
+          <div class="depot">
+            <div class="dot"></div>
+            <div>
+              <div class="nm">Start / End</div>
+              <div class="meta" id="baseMeta">drag the diamond to move base</div>
+            </div>
+            <div class="co" id="baseCo"></div>
+          </div>
+          <div id="rows"></div>
+        </div>
+
+        <div class="foot">
+          <div class="stats">
+            <div class="stat"><div class="k">Distance</div><div class="v" id="sKm">—<u>km</u></div></div>
+            <div class="stat"><div class="k">Driving</div><div class="v" id="sDrive">—</div></div>
+            <div class="stat"><div class="k">In store</div><div class="v" id="sServe">—</div></div>
+            <div class="stat"><div class="k">Finish</div><div class="v" id="sEnd">—</div></div>
+          </div>
+          <div class="bar" id="bar"><i></i></div>
+          <div class="barcap" id="barcap"></div>
+          <div class="exports">
+            <button class="btn" id="expMaps">Open in Maps</button>
+            <button class="btn" id="expCopy">Copy for Sheets</button>
+            <button class="btn" id="expCsv">Day CSV</button>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- ============ STORES ============ -->
+    <section class="view stores-view hidden" id="view-stores">
+      <div class="toolbar">
+        <input class="inp grow" id="storeSearch" placeholder="Search name, owner, phone, city…">
+        <select class="inp" id="fltPin">
+          <option value="">All pins</option>
+          <option value="geocoded">Geocoded — unverified</option>
+          <option value="manual">Manually corrected</option>
+          <option value="gps">GPS confirmed</option>
+        </select>
+        <select class="inp" id="fltGrade">
+          <option value="">All grades</option>
+          <option>A</option><option>B</option><option>C</option>
+        </select>
+        <select class="inp" id="fltCity"><option value="">All cities</option></select>
+        <button class="btn" id="addStore">Add store</button>
+        <button class="btn" id="importCsv">Import CSV</button>
+        <button class="btn" id="geocodeMissing">Geocode</button>
+        <button class="btn" id="exportStores">Export CSV</button>
+        <button class="btn" id="backup">Backup</button>
+      </div>
+      <div class="tablewrap">
+        <table id="storeTable">
+          <thead><tr>
+            <th data-sort="name">Store</th>
+            <th data-sort="grade">Gr</th>
+            <th data-sort="city">City</th>
+            <th data-sort="pinSource">Pin</th>
+            <th>Coordinates</th>
+            <th class="opt">Contact</th>
+            <th class="opt">Hours</th>
+            <th>Day</th>
+            <th></th>
+          </tr></thead>
+          <tbody id="storeRows"></tbody>
+        </table>
+      </div>
+      <div class="tblfoot" id="storeFoot"></div>
+    </section>
+
+    <!-- ============ FIELD ============ -->
+    <section class="view field-view hidden" id="view-field">
+      <div class="fieldbar">
+        <select class="inp" id="fieldDay" style="min-width:150px"></select>
+        <div class="mono-sm" id="fieldProgress"></div>
+        <button class="btn sm" id="fieldRefresh" style="margin-left:auto">Recalc from now</button>
+      </div>
+      <div class="fieldscroll" id="fieldCards"></div>
+    </section>
+
+  </main>
+</div>
+
+<div id="modal-root"></div>
+<div class="toast" id="toast"></div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="assets/routing.js"></script>
+<script src="assets/data.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
