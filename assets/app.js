@@ -890,16 +890,32 @@
     toast('Store master exported');
   }
 
+  // Outcome codes are what gets stored; these are the labels the rep sees and the export writes.
+  var OUTCOMES = [['order', 'Order'], ['no_order', 'No order'], ['closed', 'Shop shut'], ['collection_only', 'Collection only']];
+
+  function outcomeLabel(code) {
+    for (var i = 0; i < OUTCOMES.length; i++) {
+      if (OUTCOMES[i][0] === code) return OUTCOMES[i][1];
+    }
+    return code || '';
+  }
+
   function dayManifestRows(day) {
     var sched = scheduleFor(day);
     var head = ['Seq', 'Store', 'Grade', 'Arrive', 'Depart', 'LegKm', 'LegMin', 'InStoreMin',
-      'Lat', 'Lng', 'PinSource', 'Phone', 'Warnings'];
+      'Lat', 'Lng', 'PinSource', 'Phone', 'Warnings',
+      'Outcome', 'OrderValue', 'Collected', 'NoOrderReason', 'Competitor',
+      'NextAction', 'NextActionBy', 'VisitNotes'];
     var rows = sched.stops.map(function (st) {
       var s = st.store;
+      // What the rep logged in the field. A day sheet without it is only ever a plan.
+      var v = D.getVisit(day.id, s.id) || {};
       return [st.seq, s.name, s.grade, st.arrival, st.departure,
       st.legKm.toFixed(1), Math.round(st.legMinutes), st.serviceMinutes,
       s.lat.toFixed(6), s.lng.toFixed(6), s.pinSource, s.phone,
-      st.warnings.map(function (w) { return w.text; }).join('; ')];
+      st.warnings.map(function (w) { return w.text; }).join('; '),
+      outcomeLabel(v.outcome), v.orderValue, v.collectionAmount, v.noOrderReason, v.competitor,
+      v.nextAction, v.nextActionDate, v.notes];
     });
     return { head: head, rows: rows, sched: sched };
   }
@@ -1259,7 +1275,7 @@
 
   function visitDialog(day, store) {
     var v = D.getVisit(day.id, store.id) || {};
-    var outcomes = [['order', 'Order'], ['no_order', 'No order'], ['closed', 'Shop shut'], ['collection_only', 'Collection only']];
+    var outcomes = OUTCOMES;
     modal({
       title: store.name,
       body:
