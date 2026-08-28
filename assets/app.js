@@ -874,17 +874,31 @@
     });
   }
 
+  // The date a rep means by "last visit": the day it was planned for, not the
+  // timestamp the form happened to be saved at.
+  function visitDateOf(v) {
+    var d = D.dayById(v.dayId);
+    if (d && d.date) return d.date;
+    var stamp = v.checkoutAt || v.updatedAt || v.createdAt || '';
+    return stamp ? stamp.slice(0, 10) : '';
+  }
+
   function exportStoresCsv() {
     var head = ['Name', 'Grade', 'City', 'Owner', 'Phone', 'Lat', 'Lng', 'PinSource', 'PinConfidence',
-      'ClosedDays', 'LunchFrom', 'LunchTo', 'ServiceMinutes', 'Status', 'Address', 'Day'];
+      'ClosedDays', 'LunchFrom', 'LunchTo', 'ServiceMinutes', 'Status', 'Address', 'Day',
+      'LastOutcome', 'LastCompetitor', 'LastVisitDate'];
     var rows = D.state.stores.map(function (s) {
       var d = D.dayOfStore(s.id);
+      // One row per store, so only the most recent call can be represented here.
+      // The full per-visit history stays in the Day CSV and the backup JSON.
+      var v = D.latestVisitForStore(s.id);
       return [s.name, s.grade, s.city, s.ownerName, s.phone,
       isFinite(s.lat) ? s.lat.toFixed(6) : '', isFinite(s.lng) ? s.lng.toFixed(6) : '',
       s.pinSource, s.pinConfidence == null ? '' : s.pinConfidence,
       (s.closedDays || []).join(' '), s.lunchFrom, s.lunchTo,
       s.serviceMinutes == null ? '' : s.serviceMinutes,
-      s.status, s.addressRaw, d === -1 ? '' : 'Day ' + (d + 1)];
+      s.status, s.addressRaw, d === -1 ? '' : 'Day ' + (d + 1),
+      v ? outcomeLabel(v.outcome) : '', v ? v.competitor : '', v ? visitDateOf(v) : ''];
     });
     download('store-master.csv', D.toCSV([head].concat(rows)), 'text/csv;charset=utf-8');
     toast('Store master exported');

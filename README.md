@@ -170,7 +170,12 @@ real fix arrives on its own: the first rep to check in from inside the shop sets
 - **Open in Maps** — the whole day as a Google Maps route. Google caps the URL at 9
   points; past that you get a warning and should use the Field tab instead.
 - **Copy for Sheets** — tab-separated manifest, straight into a spreadsheet.
-- **Day CSV** / **Export CSV** — the day sheet, or the whole store master.
+- **Day CSV** — the day sheet, one row per stop, carrying the visit log the rep
+  filled in: outcome, order value, collection, competitor, next action and notes.
+- **Export CSV** — the whole store master. Ends with `LastOutcome`,
+  `LastCompetitor` and `LastVisitDate` from the most recent call on each store.
+  It is one row per store, so a shop visited twice shows only the latest visit —
+  use the Day CSV when you need every call.
 - **Backup** — the entire dataset as JSON. Do this before any bulk change.
 
 ---

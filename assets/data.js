@@ -263,6 +263,31 @@
     return state.visits[visitKey(dayId, storeId)] || null;
   }
 
+  function dayById(id) {
+    for (var i = 0; i < state.trip.days.length; i++) {
+      if (state.trip.days[i].id === id) return state.trip.days[i];
+    }
+    return null;
+  }
+
+  /**
+   * The store master is one row per store, but a store can be called on more than
+   * once in a trip. An export needs a single visit to speak for the store, so the
+   * latest wins — ranked by the day's date first, and only then by when the row was
+   * written, because the business date is what a rep means by "last visit".
+   */
+  function latestVisitForStore(storeId) {
+    var best = null, bestRank = '';
+    Object.keys(state.visits).forEach(function (k) {
+      var v = state.visits[k];
+      if (v.storeId !== storeId) return;
+      var d = dayById(v.dayId);
+      var rank = (d && d.date ? d.date : '') + '|' + (v.updatedAt || v.createdAt || '');
+      if (!best || rank > bestRank) { best = v; bestRank = rank; }
+    });
+    return best;
+  }
+
   function saveVisit(dayId, storeId, patch) {
     var k = visitKey(dayId, storeId);
     var v = state.visits[k] || { id: newId('v'), dayId: dayId, storeId: storeId, createdAt: new Date().toISOString() };
@@ -355,6 +380,7 @@
     currentDay: currentDay, addDay: addDay, removeDay: removeDay,
     dayOfStore: dayOfStore, assignStore: assignStore, weekdayOf: weekdayOf,
     getVisit: getVisit, saveVisit: saveVisit, visitKey: visitKey,
+    dayById: dayById, latestVisitForStore: latestVisitForStore,
     parseCSV: parseCSV, toCSV: toCSV, guessColumns: guessColumns,
     findDuplicate: findDuplicate,
     newId: newId,
