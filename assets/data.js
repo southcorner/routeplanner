@@ -6,83 +6,24 @@
 (function (root) {
   'use strict';
 
-  var KEY = 'routeplanner.v1';
+  // v2: the seeded sample trip was removed, so old v1 blobs are dropped on load.
+  var KEY = 'routeplanner.v2';
+  var LEGACY_KEYS = ['routeplanner.v1'];
   var RANK = { geocoded: 1, manual: 2, gps: 3 };
 
-  /* ---------------- seed: a real-looking Tamil Nadu run ---------------- */
+  // Where the map and a brand-new day's base sit before anything is entered.
+  var DEFAULT_CENTER = { lat: 20.5937, lng: 78.9629, zoom: 5 };
 
-  function seedStores() {
-    var raw = [
-      // Madurai
-      ['Sports Corner',        'A', 9.9195, 78.1450, 'Madurai',       'manual',   'Ravi Kumar',     '+91 98421 10021', [0],  null],
-      ['Champion Sports',      'B', 9.9385, 78.1180, 'Madurai',       'geocoded', 'S. Mani',        '+91 98421 10022', [],   ['13:00', '14:00']],
-      ['Racket Zone',          'C', 9.8965, 78.1290, 'Madurai',       'geocoded', 'Abdul Rahman',   '+91 98421 10023', [5],  null],
-      ['Meenakshi Sports',     'A', 9.9280, 78.0980, 'Madurai',       'manual',   'K. Selvam',      '+91 98421 10024', [],   null],
-      ['Anna Nagar Sports',    'B', 9.9450, 78.1420, 'Madurai',       'geocoded', 'P. Arumugam',    '+91 98421 10025', [0],  null],
-      ['KK Nagar Cycles',      'C', 9.9105, 78.0850, 'Madurai',       'geocoded', 'M. Ganesh',      '+91 98421 10026', [],   null],
-      ['Goripalayam Sports',   'B', 9.9420, 78.1300, 'Madurai',       'manual',   'Iqbal Basha',    '+91 98421 10027', [],   ['13:30', '14:30']],
-      ['Thirunagar Sports',    'A', 9.8790, 78.0930, 'Madurai',       'geocoded', 'R. Devi',        '+91 98421 10028', [0],  null],
-      // Dindigul
-      ['Dindigul Cycle Mart',  'B', 10.3620, 77.9750, 'Dindigul',     'geocoded', 'V. Murugan',     '+91 98422 20031', [],   null],
-      ['Palani Road Sports',   'A', 10.3745, 77.9660, 'Dindigul',     'geocoded', 'A. Sundar',      '+91 98422 20032', [0],  null],
-      ['Begampur Bikes',       'C', 10.3540, 77.9880, 'Dindigul',     'geocoded', 'S. Fareed',      '+91 98422 20033', [],   null],
-      // Theni
-      ['Theni Sports House',   'A', 10.0140, 77.4790, 'Theni',        'geocoded', 'N. Balaji',      '+91 98423 30041', [],   ['13:00', '14:00']],
-      ['Periyakulam Cycles',   'C', 10.1230, 77.5480, 'Periyakulam',  'geocoded', 'T. Raja',        '+91 98423 30042', [2],  null],
-      ['Bodi Sports',          'B', 10.0090, 77.3510, 'Bodinayakanur','geocoded', 'M. Prakash',     '+91 98423 30043', [],   null],
-      // Virudhunagar belt
-      ['VNR Sports',           'B', 9.5880, 77.9570, 'Virudhunagar',  'geocoded', 'K. Chandran',    '+91 98424 40051', [],   null],
-      ['Aruppukottai Cycles',  'C', 9.5100, 78.0960, 'Aruppukottai',  'geocoded', 'J. Vinoth',      '+91 98424 40052', [0],  null],
-      ['Sivakasi Sports Mart', 'A', 9.4520, 77.7980, 'Sivakasi',      'manual',   'S. Pandiyan',    '+91 98424 40053', [],   null],
-      ['Crackers City Cycles', 'B', 9.4410, 77.8090, 'Sivakasi',      'geocoded', 'R. Muthu',       '+91 98424 40054', [],   null],
-      // Karur
-      ['Karur Sports Zone',    'B', 10.9580, 78.0810, 'Karur',        'geocoded', 'D. Anand',       '+91 98425 50061', [],   null],
-      ['Textile Town Bikes',   'C', 10.9650, 78.0730, 'Karur',        'geocoded', 'G. Saravanan',   '+91 98425 50062', [0],  null],
-      // Trichy
-      ['Trichy Sports Emporium','A',10.7900, 78.7040, 'Tiruchirappalli','manual', 'B. Karthik',     '+91 98426 60071', [],   null],
-      ['Srirangam Cycles',     'B', 10.8620, 78.6900, 'Tiruchirappalli','geocoded','V. Ramesh',     '+91 98426 60072', [],   ['13:00', '14:00']],
-      ['Thillai Nagar Sports', 'A', 10.8110, 78.6870, 'Tiruchirappalli','geocoded','S. Nithya',     '+91 98426 60073', [0],  null],
-      ['Cantonment Bikes',     'C', 10.8000, 78.6850, 'Tiruchirappalli','geocoded','A. Joseph',     '+91 98426 60074', [],   null]
-    ];
+  /* ---------------- empty start ---------------- */
 
-    return raw.map(function (r, i) {
-      return {
-        id: 's' + (101 + i),
-        name: r[0], grade: r[1], lat: r[2], lng: r[3], city: r[4],
-        pinSource: r[5],
-        pinConfidence: r[5] === 'geocoded' ? Math.round((0.35 + (i % 5) * 0.12) * 100) / 100 : null,
-        ownerName: r[6], phone: r[7],
-        closedDays: r[8] || [],
-        lunchFrom: r[9] ? r[9][0] : '', lunchTo: r[9] ? r[9][1] : '',
-        serviceMinutes: null,
-        addressRaw: r[0] + ', ' + r[4] + ', Tamil Nadu',
-        status: 'active',
-        notes: '',
-        lastOrderValue: null,
-        outstanding: null
-      };
-    });
-  }
-
-  function seedTrip(stores) {
-    function idsIn(cities) {
-      return stores.filter(function (s) { return cities.indexOf(s.city) !== -1; })
-        .map(function (s) { return s.id; });
-    }
+  function emptyTrip() {
     var t0 = new Date();
-    function dayISO(offset) {
-      var d = new Date(t0.getFullYear(), t0.getMonth(), t0.getDate() + offset);
-      return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
-    }
+    var date = t0.getFullYear() + '-' + pad2(t0.getMonth() + 1) + '-' + pad2(t0.getDate());
     return {
       id: 't1',
-      title: 'South TN sweep — week 33',
-      rep: 'Field rep',
-      days: [
-        day('d1', dayISO(1), 'Hotel Germanus, Madurai', 9.9252, 78.1198, idsIn(['Madurai'])),
-        day('d2', dayISO(2), 'Hotel Venkateshwar, Dindigul', 10.3650, 77.9800, idsIn(['Dindigul', 'Theni', 'Periyakulam', 'Bodinayakanur'])),
-        day('d3', dayISO(3), 'Hotel Sangam, Trichy', 10.8050, 78.6856, idsIn(['Tiruchirappalli', 'Karur']))
-      ]
+      title: 'New trip',
+      rep: '',
+      days: [day('d1', date, '', DEFAULT_CENTER.lat, DEFAULT_CENTER.lng, [])]
     };
   }
 
@@ -106,10 +47,9 @@
   };
 
   function fresh() {
-    var stores = seedStores();
     return {
-      stores: stores,
-      trip: seedTrip(stores),
+      stores: [],
+      trip: emptyTrip(),
       history: [],
       visits: {}
     };
@@ -118,6 +58,9 @@
   function load() {
     var saved = null;
     try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
+    try {
+      LEGACY_KEYS.forEach(function (k) { localStorage.removeItem(k); });
+    } catch (e) { /* private mode — nothing to clean up */ }
     var base = (saved && saved.stores && saved.trip) ? saved : fresh();
     state.stores = base.stores;
     state.trip = base.trip;
@@ -268,8 +211,8 @@
   function addDay() {
     var last = state.trip.days[state.trip.days.length - 1];
     var d = day(newId('d'), nextDate(last && last.date),
-      last ? last.baseLabel : 'Base', last ? last.baseLat : 9.9252,
-      last ? last.baseLng : 78.1198, []);
+      last ? last.baseLabel : '', last ? last.baseLat : DEFAULT_CENTER.lat,
+      last ? last.baseLng : DEFAULT_CENTER.lng, []);
     if (last) { d.startTime = last.startTime; d.budgetHours = last.budgetHours; }
     state.trip.days.push(d);
     save();
@@ -406,7 +349,7 @@
 
   root.Data = {
     state: state, load: load, save: save, flush: flush, resetAll: resetAll,
-    RANK: RANK,
+    RANK: RANK, DEFAULT_CENTER: DEFAULT_CENTER,
     storeById: storeById, addStore: addStore, deleteStore: deleteStore,
     setLocation: setLocation, historyFor: historyFor, logLocation: logLocation,
     currentDay: currentDay, addDay: addDay, removeDay: removeDay,

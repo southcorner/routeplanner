@@ -9,9 +9,9 @@ phone. Static files — no build step, no server, no accounts.
 npx http-server -p 8080 .     # then http://localhost:8080
 ```
 
-It loads with a sample 3-day Tamil Nadu trip (24 stores across Madurai, Dindigul,
-Theni, Sivakasi, Karur and Trichy) so there's something to drive on the first open.
-**Stores → Backup → Reset demo** clears it once you've imported your own.
+It starts empty — one blank day, no stores. Fill the master from **Stores → Import
+CSV** (or **Add store**), then drop the day's base on the map and add stops.
+**Stores → Backup → Reset all** wipes everything back to empty.
 
 ---
 
@@ -83,8 +83,8 @@ and the **day budget** (reports how far over).
 ## Importing your own stores
 
 **Stores → Import CSV.** Any column names — you map them in the dialog, and the
-app guesses the obvious ones. `sample-stores.csv` in this folder is a working
-starting point; its headers are all auto-detected:
+app guesses the obvious ones. These headers are all auto-detected, so a file using
+them imports with no mapping at all:
 
 ```
 Store Name,Grade,City,Owner,Phone,Lat,Lng,Address,Status

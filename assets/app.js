@@ -148,7 +148,8 @@
     window.L = null;
   }
 
-  var map = L ? L.map('map', { zoomControl: true }).setView([9.9252, 78.1198], 11) : stubMap();
+  var C0 = D.DEFAULT_CENTER;
+  var map = L ? L.map('map', { zoomControl: true }).setView([C0.lat, C0.lng], C0.zoom) : stubMap();
   if (L) {
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19, attribution: '&copy; OpenStreetMap'
@@ -296,6 +297,8 @@
     var pts = dayStores(day).map(function (s) { return [s.lat, s.lng]; });
     pts.push([day.baseLat, day.baseLng]);
     if (pts.length > 1) map.fitBounds(L.latLngBounds(pts).pad(.22));
+    // An empty day whose base was never moved has nothing to frame — stay wide.
+    else if (day.baseLat === C0.lat && day.baseLng === C0.lng) map.setView(pts[0], C0.zoom);
     else map.setView(pts[0], 12);
   }
 
@@ -1476,8 +1479,8 @@
       actions: [
         { label: 'Close' },
         {
-          label: 'Reset demo', cls: 'danger', fn: function () {
-            if (!confirm('Wipe everything and reload the sample Tamil Nadu trip?')) return false;
+          label: 'Reset all', cls: 'danger', fn: function () {
+            if (!confirm('Wipe every store, day and visit and start from empty?')) return false;
             D.resetAll(); location.reload();
           }
         },
